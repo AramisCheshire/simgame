@@ -1,5 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
+#define AREAW 10
+#define AREAH 10
+#define MAPW 100
+#define MAPH 100
+
 struct inv_items{
 	int apples;
 	int bread;
@@ -61,6 +66,7 @@ void progress_player(struct player *p, struct tactical_map *m, struct event_hori
 void forage(struct player *p, struct tactical_map *m, struct event_horizon_area *e);
 void spawn(struct player *p);
 void hunger(struct player *p);
+int findarea(int loc);
 int main(){
 	//--------------------------load a savefile
 	
@@ -68,11 +74,12 @@ int main(){
 	struct player p1;
 	p1.name = "acropole";
 	spawn(&p1);
+	//printf("checking area consistency: p1 area is %i\n",findarea(p1.location));
 	
 	//load tactical map
 	struct tactical_map map;
 	map.timestep = 0;
-	map.width = 100;
+	map.width = 100; //ie when it wraps around
 	map.height= 100;
 	randomize_items(&map.map[0],10000);	
 
@@ -85,61 +92,36 @@ int main(){
 	eventhorizon.height=10;
 
 	struct event_horizon_area EHmap[100];
+	struct event_horizon_area *e = &EHmap[0];
 	//aim of this: collect stats on resources and player loc
 	int mk=0;
 	int o=0;
 	int counter=0;
+	int areacorner = 0;
 	int tc=0;
+	int pc=0;
 
-	for (Ex=0;Ex<10;Ex++){
-		for (Ey=0;Ey<10;Ey++){
-			tc=0;
-			for (Mx=0,Mx<10,Mx++){
-				for (My=0;My<10;My++){
-					tc = (10*Ex + Ey) <---------------------------------how to transform warped line into map of cells
+	int k=0;
+	for (int Ex=0;Ex<10;Ex++){
+		for (int Ey=0;Ey<10;Ey++){
+			areacorner=AREAH*MAPW*Ex + AREAW*Ey; //coords of top left corner of big area
+			for (int Mx=0;Mx<10;Mx++){
+				for (int My=0;My<10;My++){
+					mk = areacorner + MAPW*Mx + My; //coords of the area
+					//printf("area corner coord is %i, specific location is %i\n",areacorner,mk);
+					if (map.map[mk] == 1) {
+						EHmap[k].trees++;
+					}
+					if (mk==p1.location){
+						printf("found player in area %i\n",k);
+						EHmap[k].players++;
+					}
 				}
 			}
+			k++;
 		}
 	}
-
-
-	for (int k =0;k<100;k++){
-		EHmap[k].trees=0;
-		EHmap[k].players=0;
-	
-
-		int Ex, Ey, Mx, My;
-
-
-
-
-
-
-		for (int l=0;l<eventhorizon.height;l++){
-			for(int o=0;o<eventhorizon.width;o++){
-
-				if (k!=0 && k%9==0){
-					o = o + 100;
-				}
-				
-				mk = k*eventhorizon.width + l*map.width + o;// <------------------ this repeats values
-				counter = counter+mk;
-				if (map.map[mk]==1){
-					EHmap[k].trees++;
-				}
-				if (mk==p1.location){
-					printf("found player in area %i\n",k);	
-					EHmap[k].players++;
-					p1.area=k;
-				}
-			}
-		}
-		
-
-		
-	}	
-	printf("counter is %i\n",counter);
-	//-----------------------------progress time
+//-----------------------------progress time
 	int t = map.timestep;
 	int dT = 24;
 	
@@ -147,7 +129,7 @@ int main(){
 	int simtime=0;
 
 	for (simtime = 0;simtime<dT;simtime++){
-		progress_player(&p1,&map,&EHmap[p1.area],simtime);
+		progress_player(&p1,&map,e,simtime);
 	}
 	
 
@@ -167,7 +149,7 @@ int main(){
 	}
 
 	printf("printing player info:\n");
-	printf("p1 stats are: food- %i, location - %i\n",p1.food,p1.area);
+	printf("p1 stats are: food- %i, apples- %i, wood - %i, location - %i\n",p1.food,p1.inventory.apples, p1.inventory.wood, p1.area);
 	map.timestep = t+simtime;
 	return 0;
 }
@@ -194,14 +176,18 @@ int foodcheck(struct player p){
 }
 
 ;
-void progress_player(struct player *p, struct tactical_map *m, struct event_horizon_area *e,int t){
+void progress_player(struct player *p, struct tactical_map *m, struct event_horizon_area e[],int t){
 	//check if player has enough hunger to live
-	hunger(p);	
+	/*if (hunger(p)==0){
+		e = e+p->area;
+		e->players--;
+	}*/	
+	hunger(p);
 	//check player's tactic
 	forage(p,m,e);
 	//check event horizon information
 	
-
+	
 
 	//at some point call a function 'forage'
 	
@@ -209,22 +195,34 @@ void progress_player(struct player *p, struct tactical_map *m, struct event_hori
 
 
 void forage(struct player *p, struct tactical_map *m, struct event_horizon_area *e){
+	int oa = p->area;
+	e = e + oa;
 	//first, check if there are trees in this area.
 	int trees = e->trees;
-	if (trees=0){
+	if (trees<=0){
 		//move to new area
-		printf("moving to a new area\n");
-		int direction= rand()%4;
+		//printf("moving to a new area\n");
+		int direction= rand()%3;
 	       	switch (direction){
-			case 1: p->location = p->location + m->height;
-			case 2: p->location = p->location - m->height;
-			case 3: p->location = p->location + m->width;
-			case 4: p->location = p->location - m->width;
-		}	
+			case 0: p->location = p->location - AREAH*MAPW + rand()%5;
+			case 1: p->location = p->location + AREAH*MAPW + rand()%5;
+			case 2: p->location = p->location - AREAW - rand()%5;
+			case 3: p->location = p->location + AREAW + rand()%5;
+		
+		}
+		//e->players--;  --need to think about how to do player info in event map layer
+		e->players--;
+		p->area = findarea(p->location);
+		e = e - oa + p->area;
+		e->players++;
+		printf("chose direction %i, moving to location %i in area %i\n",direction,p->location, p->area);	
 	}
 
 	else{
-		;//printf("player %s is at location %i. Trees present, proceeding to forage\n",p->name,p->location);
+		printf("player %s is at location %i. Trees present, proceeding to forage\n",p->name,p->location);
+		e->trees--;  //<------------------------change to remove specific trees in area
+		p->inventory.apples = p->inventory.apples + 3;
+		p->inventory.wood++;
 	}
 
 
@@ -232,6 +230,8 @@ void forage(struct player *p, struct tactical_map *m, struct event_horizon_area 
 
 
 void hunger(struct player *p){
+	
+	p->food = foodcheck(*p);
 	int newhunger = p->hunger - 8;
 	int targethunger = 100 - newhunger; //ie how many food points need to be spent
 	int init_th = targethunger;
@@ -245,11 +245,13 @@ void hunger(struct player *p){
 			targethunger = targethunger - 3;
 			newhunger = newhunger +3;
 			p->inventory.bread = p->inventory.bread -1;
+			printf("eating bread. Hunger: %i\n",newhunger);
 		}	
 		else if (p->inventory.apples >0){
 			newhunger = newhunger+1;
 			targethunger = targethunger -1;
 			p->inventory.apples = p->inventory.apples - 1;
+			printf("eating apples. Hunger: %i\n",newhunger);
 		}
 	
 		p->food = foodcheck(*p);
@@ -261,6 +263,8 @@ void hunger(struct player *p){
 		printf("player %s has died!\n",(p->name));
 		spawn(p);	
 	}		
+
+	
 }
 
 
@@ -284,6 +288,24 @@ void spawn(struct player *p){
 	p->strategy=1; //'farmer'
 	p->tactic=1; //'forage'
 	p->gps=-1;
-
+	p->area = findarea(p->location);
 	p->food = foodcheck(*p);
 }
+
+int findarea(int loc){
+	int r=loc%MAPW;
+	int hr = (loc-r)/MAPW;
+	int ha = hr%AREAH;
+	int wa = r%AREAW;
+	int areacoord = loc - wa - (ha*MAPW);
+	int arear = areacoord%MAPW;
+	int arearh = (areacoord - arear)/MAPW;
+	int final = (MAPW/AREAW)*(arearh/AREAH) + arear/AREAW;
+	return final;	
+}
+
+
+/*
+void updatemap(struct tactical_map *m){	
+}
+void updatearea(struct event_horizon_map *a);*/
